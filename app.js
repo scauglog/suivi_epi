@@ -12,6 +12,7 @@
 
   // ─── Feature detect ──────────────────────────────────────────────────────────
   const FSAPI = typeof window.showOpenFilePicker === 'function';
+  const API_MODE = window.location.protocol === 'http:' || window.location.protocol === 'https:';
 
   // ─── State ───────────────────────────────────────────────────────────────────
   let allProducts        = [];   // enriched rows (includes computed fields + _idx)
@@ -21,14 +22,30 @@
   let sortCol            = null;
   let sortDir            = 'asc';
   let searchTerm         = '';
+  let lostOnly           = false;
   let selectedIdx        = null; // index into allProducts for the detail view
+  let editingProductIdx  = null; // index being edited, or null when creating
+  let editingCheck       = null; // check object reference being edited, or null when creating
+  let referenceLists     = {
+    'product-types': [],
+    manufacturers: [],
+    colors: [],
+  };
 
   // ─── DOM refs ────────────────────────────────────────────────────────────────
   // Header
-  const saveStatusEl     = document.getElementById('saveStatus');
 
   // List view
   const viewList         = document.getElementById('view-list');
+  const viewChecks       = document.getElementById('view-checks');
+  const viewCheckDate    = document.getElementById('view-check-date');
+  const btnShowChecks    = document.getElementById('btnShowChecks');
+  const btnBackFromChecks = document.getElementById('btnBackFromChecks');
+  const btnBackFromCheckDate = document.getElementById('btnBackFromCheckDate');
+  const checksByDateBody = document.getElementById('checksByDateBody');
+  const checksByDateEmpty = document.getElementById('checksByDateEmpty');
+  const checkDateTitle   = document.getElementById('checkDateTitle');
+  const checkDateBody    = document.getElementById('checkDateBody');
   const btnLoadFSAPI     = document.getElementById('btnLoadFSAPI');
   const labelFileInput   = document.getElementById('labelFileInput');
   const fileInput        = document.getElementById('fileInput');
@@ -42,6 +59,9 @@
   const statsEl          = document.getElementById('stats');
   const statsText        = document.getElementById('statsText');
   const fallbackBanner   = document.getElementById('fallbackBanner');
+  const btnShowLost      = document.getElementById('btnShowLost');
+  const btnPrint     = document.getElementById('btnPrint');
+  const btnExportLostCSV = document.getElementById('btnExportLostCSV');
   const headers          = table.querySelectorAll('th[data-col]');
 
   // New product modal
@@ -53,6 +73,10 @@
   const newProductName         = document.getElementById('newProductName');
   const newProductManufacturer = document.getElementById('newProductManufacturer');
   const newProductType         = document.getElementById('newProductType');
+  const newProductSerialNumber = document.getElementById('newProductSerialNumber');
+  const newProductClubNumber   = document.getElementById('newProductClubNumber');
+  const newProductColor        = document.getElementById('newProductColor');
+  const newProductLost         = document.getElementById('newProductLost');
   const newProductDescription  = document.getElementById('newProductDescription');
   const newProductBuyingDate   = document.getElementById('newProductBuyingDate');
   const newProductLifetime     = document.getElementById('newProductLifetime');
@@ -61,6 +85,11 @@
   const newProductTypeError    = document.getElementById('newProductTypeError');
   const newProductBuyingDateError = document.getElementById('newProductBuyingDateError');
   const newProductLifetimeError   = document.getElementById('newProductLifetimeError');
+  const modalNewProductTitle   = document.getElementById('modalNewProductTitle');
+  const btnSubmitNewProduct    = document.getElementById('btnSubmitNewProduct');
+  const btnEditProduct         = document.getElementById('btnEditProduct');
+
+  const adminSections = document.querySelectorAll('.admin-section[data-admin-route]');
 
   // Detail view
   const viewDetail       = document.getElementById('view-detail');
@@ -68,6 +97,7 @@
   const detailProductName = document.getElementById('detailProductName');
   const detailProductMeta = document.getElementById('detailProductMeta');
   const detailManufacturer = document.getElementById('detailManufacturer');
+  const detailProductIdentifiers = document.getElementById('detailProductIdentifiers');
   const detailEpiStatus  = document.getElementById('detailEpiStatus');
   const detailDescription = document.getElementById('detailDescription');
   const detailBuyingDate = document.getElementById('detailBuyingDate');
@@ -78,8 +108,24 @@
   const checksEmpty      = document.getElementById('checksEmpty');
   const btnAddCheck      = document.getElementById('btnAddCheck');
 
+  // Admin view
+  const btnManageTypes   = document.getElementById('btnManageTypes');
+  const viewAdmin        = document.getElementById('view-admin');
+  const btnBackFromAdmin = document.getElementById('btnBackFromAdmin');
+  const adminErrorBox    = document.querySelector('.admin-error-box');
+
+  // Replacement modal
+  const modalReplacement       = document.getElementById('modalReplacement');
+  const formReplacement        = document.getElementById('formReplacement');
+  const modalReplacementTitle  = document.getElementById('modalReplacementTitle');
+  const replacementSelect      = document.getElementById('replacementSelect');
+  const btnCloseReplacement    = document.getElementById('btnCloseReplacement');
+  const btnCancelReplacement   = document.getElementById('btnCancelReplacement');
+
   // Modal
   const modal            = document.getElementById('modalAddCheck');
+  const modalCheckTitle  = document.getElementById('modalCheckTitle');
+  const btnSubmitCheck   = document.getElementById('btnSubmitCheck');
   const formAddCheck     = document.getElementById('formAddCheck');
   const btnCloseModal    = document.getElementById('btnCloseModal');
   const btnCancelCheck   = document.getElementById('btnCancelCheck');
@@ -99,6 +145,15 @@
     btnLoadFSAPI.hidden  = true;
     labelFileInput.hidden = false;
     fallbackBanner.hidden = false;
+  }
+
+  if (API_MODE) {
+    btnLoadFSAPI.hidden = true;
+    labelFileInput.hidden = true;
+    fileInput.hidden = true;
+    fallbackBanner.hidden = true;
+    fileNameEl.textContent = 'Base de données';
+    loadProductsFromAPI();
   }
 
   // ─── File loading — FSAPI path ────────────────────────────────────────────────
@@ -140,7 +195,7 @@
   });
 
   // ─── Parse & load JSON ────────────────────────────────────────────────────────
-  function loadJSON(text) {
+  function loadJSON(text, preserveAdminView) {
     try {
       const parsed = JSON.parse(text);
       if (!Array.isArray(parsed)) {
@@ -156,10 +211,12 @@
       sortCol = null;
       sortDir = 'asc';
       btnNewProduct.disabled = false;
+      btnShowChecks.disabled = false;
+      updateLostActions();
       resetSortHeaders();
-      showListView();
+      if (!preserveAdminView) showListView();
       renderTable();
-      setSaveStatus('saved');
+      loadReferenceLists();
     } catch (err) {
       showError('Impossible d\'analyser le fichier : ' + err.message);
       allProducts = [];
@@ -168,28 +225,286 @@
     }
   }
 
+  async function loadProductsFromAPI(preserveAdminView) {
+    try {
+      const response = await fetch('/api/products');
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const products = await response.json();
+      loadJSON(JSON.stringify(products), preserveAdminView);
+    } catch (err) {
+      showError('Impossible de charger les produits depuis la base de données : ' + err.message);
+      hideTable();
+    }
+  }
+
+  // ─── Reference lists (types, manufacturers, colors) ─────────────────────────
+  const referenceProductFields = {
+    'product-types': { element: newProductType, placeholder: 'Sélectionner un type…', empty: 'Aucun type' },
+    manufacturers: { element: newProductManufacturer, placeholder: 'Sélectionner un fabricant…', empty: 'Aucun fabricant' },
+    colors: { element: newProductColor, placeholder: 'Aucune', empty: 'Aucune' },
+  };
+
+  function deriveReferenceList(field) {
+    const counts = new Map();
+    allProducts.forEach(function (product) {
+      const name = product[field];
+      if (name) counts.set(name, (counts.get(name) || 0) + 1);
+    });
+    return Array.from(counts.entries())
+      .map(function ([name, count]) { return { id: name, name, count }; })
+      .sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
+  async function loadReferenceLists() {
+    const routes = Object.keys(referenceLists);
+    if (API_MODE) {
+      await Promise.all(routes.map(async function (route) {
+        try {
+          const response = await fetch('/api/' + route);
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          referenceLists[route] = await response.json();
+        } catch (err) {
+          referenceLists[route] = [];
+          showAdminError('Impossible de charger les référentiels : ' + err.message);
+        }
+      }));
+    } else {
+      referenceLists['product-types'] = deriveReferenceList('productType');
+      referenceLists.manufacturers = deriveReferenceList('manufacturer');
+      referenceLists.colors = deriveReferenceList('color');
+    }
+    populateReferenceSelects();
+    return referenceLists;
+  }
+
+  function populateReferenceSelects() {
+    Object.keys(referenceProductFields).forEach(function (route) {
+      const config = referenceProductFields[route];
+      const select = config.element;
+      const current = select.value;
+      select.textContent = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.disabled = route !== 'colors';
+      placeholder.textContent = config.placeholder;
+      select.appendChild(placeholder);
+      referenceLists[route].forEach(function (item) {
+        const option = document.createElement('option');
+        option.value = item.name;
+        option.textContent = item.name;
+        select.appendChild(option);
+      });
+      if (current && referenceLists[route].some(function (item) { return item.name === current; })) {
+        select.value = current;
+      } else {
+        placeholder.selected = true;
+      }
+    });
+  }
+
+  function showAdminError(msg) {
+    adminErrorBox.textContent = msg;
+    adminErrorBox.hidden = false;
+  }
+
+  function hideAdminError() {
+    adminErrorBox.hidden = true;
+  }
+
+  function chooseReplacement(route, item, candidates) {
+    modalReplacementTitle.textContent = 'Remplacer « ' + item.name + ' »';
+    replacementSelect.textContent = '';
+    if (route === 'colors') {
+      const emptyOption = document.createElement('option');
+      emptyOption.value = '';
+      emptyOption.textContent = 'Aucune couleur';
+      replacementSelect.appendChild(emptyOption);
+    }
+    candidates.forEach(function (candidate) {
+      const option = document.createElement('option');
+      option.value = String(candidate.id);
+      option.textContent = candidate.name;
+      replacementSelect.appendChild(option);
+    });
+
+    return new Promise(function (resolve) {
+      function finish(value) {
+        modalReplacement.close();
+        resolve(value);
+      }
+      formReplacement.onsubmit = function (event) {
+        event.preventDefault();
+        finish({ replacementId: route === 'colors' && replacementSelect.value === ''
+          ? null
+          : Number(replacementSelect.value) });
+      };
+      btnCloseReplacement.onclick = function () { finish(null); };
+      btnCancelReplacement.onclick = function () { finish(null); };
+      modalReplacement.oncancel = function (event) {
+        event.preventDefault();
+        finish(null);
+      };
+      modalReplacement.showModal();
+    });
+  }
+
+  function renderReferenceTables() {
+    adminSections.forEach(function (section) {
+      const route = section.dataset.adminRoute;
+      const body = section.querySelector('.admin-types-body');
+      const error = section.querySelector('.admin-error-box');
+      body.textContent = '';
+      const fragment = document.createDocumentFragment();
+
+      referenceLists[route].forEach(function (item) {
+        const tr = document.createElement('tr');
+        appendTd(tr, item.name);
+        appendTd(tr, String(item.count));
+
+        const actionsTd = document.createElement('td');
+
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'btn-secondary btn-row-action';
+        editBtn.textContent = 'Renommer';
+        editBtn.disabled = !API_MODE;
+        editBtn.addEventListener('click', function () { renameReferenceItem(route, item); });
+        actionsTd.appendChild(editBtn);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'btn-secondary btn-row-action btn-danger';
+        deleteBtn.textContent = 'Supprimer';
+        deleteBtn.disabled = !API_MODE;
+        deleteBtn.title = item.count > 0 ? 'Choisir un remplacement pour ' + item.count + ' produit(s)' : '';
+        deleteBtn.addEventListener('click', function () { deleteReferenceItem(route, item); });
+        actionsTd.appendChild(deleteBtn);
+
+        tr.appendChild(actionsTd);
+        fragment.appendChild(tr);
+      });
+
+      body.appendChild(fragment);
+      error.hidden = true;
+    });
+  }
+
+  async function renameReferenceItem(route, item) {
+    const name = window.prompt('Nouveau nom pour "' + item.name + '" :', item.name);
+    if (name === null) return;
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === item.name) return;
+    try {
+      const response = await fetch('/api/' + route + '/' + item.id, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
+      referenceLists[route] = body;
+      renderReferenceTables();
+      populateReferenceSelects();
+      await loadProductsFromAPI(true);
+    } catch (err) {
+      showAdminError('Impossible de renommer cet élément : ' + err.message);
+    }
+  }
+
+  async function deleteReferenceItem(route, item) {
+    const candidates = referenceLists[route].filter(function (candidate) { return candidate.id !== item.id; });
+    let replacementId;
+
+    if (item.count > 0) {
+      if (candidates.length === 0 && route !== 'colors') {
+        showAdminError('Ajoutez un autre élément avant de supprimer celui-ci.');
+        return;
+      }
+      const replacement = await chooseReplacement(route, item, candidates);
+      if (replacement === null) return;
+      replacementId = replacement.replacementId;
+    } else if (!window.confirm('Supprimer "' + item.name + '" ?')) {
+      return;
+    }
+
+    try {
+      const response = await fetch('/api/' + route + '/' + item.id, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ replacementId }),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
+      referenceLists[route] = body;
+      renderReferenceTables();
+      populateReferenceSelects();
+      await loadProductsFromAPI(true);
+    } catch (err) {
+      showAdminError('Impossible de supprimer cet élément : ' + err.message);
+    }
+  }
+
+  adminSections.forEach(function (section) {
+    section.querySelector('.admin-add-form').addEventListener('submit', async function (e) {
+      e.preventDefault();
+      const route = section.dataset.adminRoute;
+      const input = section.querySelector('.admin-new-name');
+      const name = input.value.trim();
+      if (!name) return;
+      if (!API_MODE) {
+        showAdminError('La gestion des référentiels nécessite le mode base de données (Docker).');
+        return;
+      }
+      try {
+        const response = await fetch('/api/' + route, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error || ('HTTP ' + response.status));
+        referenceLists[route] = body;
+        input.value = '';
+        renderReferenceTables();
+        populateReferenceSelects();
+      } catch (err) {
+        showAdminError('Impossible d\'ajouter cet élément : ' + err.message);
+      }
+    });
+  });
+
   // ─── Saving ───────────────────────────────────────────────────────────────────
   /**
    * Serialize rawData to JSON and either write via FSAPI or trigger a download.
    */
   async function saveData() {
+    if (API_MODE) {
+      try {
+        const response = await fetch('/api/products', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(rawData),
+        });
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+      } catch (err) {
+        showError('Échec de la sauvegarde en base de données : ' + err.message);
+      }
+      return;
+    }
+
     const json = JSON.stringify(rawData, null, 2);
 
     if (FSAPI && fileHandle) {
-      setSaveStatus('saving');
       try {
         const writable = await fileHandle.createWritable();
         await writable.write(json);
         await writable.close();
-        setSaveStatus('saved');
       } catch (err) {
-        setSaveStatus('unsaved');
         showError('Échec de la sauvegarde : ' + err.message);
       }
     } else {
       // Fallback: download
       triggerDownload(json, currentFileName || 'epi-gear.json');
-      setSaveStatus('saved');
     }
   }
 
@@ -205,18 +520,30 @@
     URL.revokeObjectURL(url);
   }
 
-  function setSaveStatus(state) {
-    saveStatusEl.hidden = false;
-    saveStatusEl.className = 'save-status ' + state;
-    if (state === 'saved')   { saveStatusEl.textContent = '✓ Enregistré'; }
-    if (state === 'saving')  { saveStatusEl.textContent = '⏳ Enregistrement…'; }
-    if (state === 'unsaved') { saveStatusEl.textContent = '⚠ Modifications non enregistrées'; }
-  }
-
   // ─── Search ───────────────────────────────────────────────────────────────────
   searchInput.addEventListener('input', function () {
     searchTerm = this.value.trim().toLowerCase();
     renderTable();
+  });
+
+  btnShowLost.addEventListener('click', function () {
+    lostOnly = !lostOnly;
+    btnShowLost.textContent = lostOnly ? 'Tous les équipements' : 'Équipements perdus';
+    renderTable();
+  });
+
+  btnPrint.addEventListener('click', function () {
+    document.body.classList.add('print-landscape');
+    window.print();
+  });
+
+  window.addEventListener('afterprint', function () {
+    document.body.classList.remove('print-landscape');
+  });
+
+  btnExportLostCSV.addEventListener('click', function () {
+    const lostProducts = rawData.filter(function (product) { return Boolean(product.lost); });
+    triggerCSVDownload(productsToCSV(lostProducts), 'equipements-perdus.csv');
   });
 
   // ─── Column sorting ───────────────────────────────────────────────────────────
@@ -238,6 +565,9 @@
   function showListView() {
     viewList.hidden   = false;
     viewDetail.hidden = true;
+    viewChecks.hidden = true;
+    viewCheckDate.hidden = true;
+    viewAdmin.hidden  = true;
     selectedIdx       = null;
   }
 
@@ -245,10 +575,124 @@
     selectedIdx       = idx;
     viewList.hidden   = true;
     viewDetail.hidden = false;
+    viewChecks.hidden = true;
+    viewCheckDate.hidden = true;
+    viewAdmin.hidden  = true;
     renderDetailView(idx);
   }
 
+  function showAdminView() {
+    viewList.hidden   = true;
+    viewDetail.hidden = true;
+    viewChecks.hidden = true;
+    viewCheckDate.hidden = true;
+    viewAdmin.hidden  = false;
+    loadReferenceLists().then(renderReferenceTables);
+  }
+
+  function showChecksView() {
+    viewList.hidden = true;
+    viewDetail.hidden = true;
+    viewChecks.hidden = false;
+    viewCheckDate.hidden = true;
+    viewAdmin.hidden = true;
+    renderChecksByDate();
+  }
+
+  function showCheckDateView(date) {
+    viewList.hidden = true;
+    viewDetail.hidden = true;
+    viewChecks.hidden = true;
+    viewCheckDate.hidden = false;
+    viewAdmin.hidden = true;
+    renderChecksForDate(date);
+  }
+
   btnBack.addEventListener('click', showListView);
+  btnBackFromAdmin.addEventListener('click', showListView);
+  btnShowChecks.addEventListener('click', showChecksView);
+  btnBackFromChecks.addEventListener('click', showListView);
+  btnBackFromCheckDate.addEventListener('click', showChecksView);
+  btnManageTypes.addEventListener('click', showAdminView);
+
+  function collectChecksByDate() {
+    const checksByDate = new Map();
+    allProducts.forEach(function (product) {
+      (product.epiChecks || []).forEach(function (check) {
+        if (!check.date) return;
+        if (!checksByDate.has(check.date)) checksByDate.set(check.date, []);
+        checksByDate.get(check.date).push({ product, check });
+      });
+    });
+    return checksByDate;
+  }
+
+  function renderChecksByDate() {
+    const checksByDate = collectChecksByDate();
+    const dates = Array.from(checksByDate.keys()).sort().reverse();
+    checksByDateBody.textContent = '';
+    checksByDateEmpty.hidden = dates.length !== 0;
+    if (!dates.length) return;
+
+    const fragment = document.createDocumentFragment();
+    dates.forEach(function (date) {
+      const row = document.createElement('tr');
+      row.className = 'row-clickable';
+      row.dataset.date = date;
+      appendTd(row, formatDateFR(date));
+      appendTd(row, String(checksByDate.get(date).length));
+      fragment.appendChild(row);
+    });
+    checksByDateBody.appendChild(fragment);
+  }
+
+  checksByDateBody.addEventListener('click', function (event) {
+    const row = event.target.closest('tr[data-date]');
+    if (row) showCheckDateView(row.dataset.date);
+  });
+
+  function renderChecksForDate(date) {
+    const checksByDate = collectChecksByDate();
+    const entries = checksByDate.get(date) || [];
+    checkDateTitle.textContent = 'Équipements contrôlés le ' + formatDateFR(date);
+    checkDateBody.textContent = '';
+
+    const fragment = document.createDocumentFragment();
+    entries.forEach(function (entry) {
+      const row = document.createElement('tr');
+      appendTd(row, entry.product.manufacturer || '—');
+      appendTd(row, entry.product.productName || '(sans nom)');
+      appendTd(row, entry.product.serialNumber || '—');
+      appendTd(row, entry.product.clubNumber || '—');
+      appendTd(row, entry.product.color || '—');
+      appendTd(row, entry.product.productType || '—');
+      const description = appendTd(row, entry.product.description || '—');
+      description.className = 'col-description';
+      appendTd(row, formatDateFR(entry.product.buyingDate) || '—');
+      appendTd(row, entry.product.lifetime || '—');
+
+      const expiryCell = document.createElement('td');
+      if (entry.product.expiryDate) {
+        const expiryBadge = document.createElement('span');
+        expiryBadge.className = 'expiry-badge expiry-' + entry.product.expiryStatus;
+        expiryBadge.textContent = yearOf(entry.product.expiryDate);
+        expiryCell.appendChild(expiryBadge);
+      } else {
+        expiryCell.textContent = 'N/A';
+      }
+      row.appendChild(expiryCell);
+
+      appendTd(row, entry.check.inspector || '—');
+      const result = entry.check.result === 'fail'
+        ? 'Non conforme'
+        : entry.check.result === 'lost' ? 'Perdu' : 'Conforme';
+      appendTd(row, result);
+      const notes = appendTd(row, entry.check.notes || '—');
+      notes.className = 'col-notes';
+      fragment.appendChild(row);
+    });
+    checkDateBody.appendChild(fragment);
+  }
 
   // ─── Product row click ────────────────────────────────────────────────────────
   tbody.addEventListener('click', function (e) {
@@ -336,6 +780,15 @@
     return dateStr ? dateStr.slice(0, 4) : null;
   }
 
+  /** Display a YYYY-MM-DD string as DD-MM-YYYY; storage/sorting stay ISO. */
+  function formatDateFR(dateStr) {
+    if (!dateStr) return '';
+    const parts = dateStr.split('-');
+    if (parts.length !== 3) return dateStr;
+    const [y, m, d] = parts;
+    return d + '-' + m + '-' + y;
+  }
+
   /** Today's year as integer (local time). */
   function thisYear() {
     return new Date().getFullYear();
@@ -359,6 +812,7 @@
   function epiStatusLabel(status) {
     if (status === 'done')    return '✓ Contrôlé en ' + thisYear();
     if (status === 'missing') return '⚠ Contrôle requis';
+    if (status === 'lost')    return '⚠ Produit perdu';
     return '— Aucun contrôle';
   }
 
@@ -380,6 +834,10 @@
       productName:      raw.productName    || '',
       manufacturer:     raw.manufacturer   || '',
       productType:      raw.productType    || '',
+      serialNumber:     raw.serialNumber   || '',
+      clubNumber:       raw.clubNumber     || '',
+      color:            raw.color          || '',
+      lost:             Boolean(raw.lost),
       description:      raw.description    || '',
       buyingDate:       raw.buyingDate     || '',
       lifetime:         formatLifetime(raw.lifetime),
@@ -387,16 +845,20 @@
       expiryDate:       expiryStr,
       expiryStatus:     expiryStatus,
       epiChecks:        checks,
-      epiStatus:        computeEpiStatus(checks),
+      epiStatus:        Boolean(raw.lost) ? 'lost' : computeEpiStatus(checks),
     };
   }
 
   // ─── Filter & sort ────────────────────────────────────────────────────────────
   function filterProducts(products) {
-    if (!searchTerm) return products;
     return products.filter(function (p) {
+      if (lostOnly && !p.lost) return false;
+      if (!searchTerm) return true;
       return (
         p.productName.toLowerCase().includes(searchTerm) ||
+        p.serialNumber.toLowerCase().includes(searchTerm) ||
+        p.clubNumber.toLowerCase().includes(searchTerm) ||
+        p.color.toLowerCase().includes(searchTerm) ||
         p.manufacturer.toLowerCase().includes(searchTerm) ||
         p.productType.toLowerCase().includes(searchTerm) ||
         p.description.toLowerCase().includes(searchTerm) ||
@@ -430,13 +892,16 @@
 
   // ─── Render list table ────────────────────────────────────────────────────────
   function renderTable() {
+    updateLostActions();
     const filtered = filterProducts(allProducts);
     const sorted   = sortProducts(filtered);
 
     statsEl.hidden = false;
     const total = allProducts.length;
     const shown = sorted.length;
-    statsText.textContent = searchTerm
+    statsText.textContent = lostOnly
+      ? shown + ' équipement' + (shown !== 1 ? 's' : '') + ' perdu' + (shown !== 1 ? 's' : '')
+      : searchTerm
       ? shown + ' sur ' + total + ' produit' + (total !== 1 ? 's' : '') + ' affiché' + (shown !== 1 ? 's' : '')
       : total + ' produit' + (total !== 1 ? 's' : '');
 
@@ -456,16 +921,19 @@
 
     sorted.forEach(function (p) {
       const tr = document.createElement('tr');
-      tr.className    = 'row-clickable';
+      tr.className    = 'row-clickable' + (p.epiStatus === 'missing' ? ' row-epi-required' : '') + (p.epiStatus === 'lost' ? ' row-epi-lost' : '');
       tr.dataset.idx  = p._idx;
       tr.title        = 'Cliquer pour voir les contrôles EPI';
 
       appendTd(tr, p.manufacturer);
       appendTd(tr, p.productName);
+      appendTd(tr, p.serialNumber || '—');
+      appendTd(tr, p.clubNumber || '—');
+      appendTd(tr, p.color || '—');
       appendTd(tr, p.productType);
       const descTd = appendTd(tr, p.description);
       descTd.className = 'col-description';
-      appendTd(tr, p.buyingDate || '—');
+      appendTd(tr, formatDateFR(p.buyingDate) || '—');
       appendTd(tr, p.lifetime   || '—');
 
       // Expiry date — display year only
@@ -497,6 +965,47 @@
     tbody.appendChild(fragment);
   }
 
+  function updateLostActions() {
+    const hasProducts = allProducts.length > 0;
+    const hasLostProducts = allProducts.some(function (product) { return product.lost; });
+    btnShowLost.disabled = !hasProducts;
+    btnPrint.disabled = !hasProducts;
+    btnExportLostCSV.hidden = !lostOnly;
+    btnExportLostCSV.disabled = !hasLostProducts;
+  }
+
+  const CSV_COLUMNS = [
+    'productName', 'manufacturer', 'productType', 'serialNumber', 'clubNumber',
+    'color', 'description', 'buyingDate', 'lifetime', 'lost'
+  ];
+
+  function csvEscape(value) {
+    const text = value === null || value === undefined ? '' : String(value);
+    return /[",\n\r]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
+  }
+
+  function productsToCSV(products) {
+    const rows = [CSV_COLUMNS.join(',')];
+    products.forEach(function (product) {
+      rows.push(CSV_COLUMNS.map(function (column) {
+        return csvEscape(column === 'lost' ? (product.lost ? 'oui' : 'non') : product[column]);
+      }).join(','));
+    });
+    return '\ufeff' + rows.join('\r\n') + '\r\n';
+  }
+
+  function triggerCSVDownload(content, filename) {
+    const blob = new Blob([content], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
   function appendTd(tr, text) {
     const td = document.createElement('td');
     td.textContent = text;
@@ -513,8 +1022,14 @@
     detailProductName.textContent = p.productName || '(sans nom)';
     detailProductMeta.textContent = p.productType || '';
     detailManufacturer.textContent = p.manufacturer || '';
+    detailProductIdentifiers.textContent = [
+      p.serialNumber ? 'N° série : ' + p.serialNumber : '',
+      p.clubNumber ? 'N° club : ' + p.clubNumber : '',
+      p.color ? 'Couleur : ' + p.color : '',
+      p.lost ? 'Produit perdu' : '',
+    ].filter(Boolean).join(' · ');
     detailDescription.textContent = p.description || '';
-    detailBuyingDate.textContent  = p.buyingDate  || '—';
+    detailBuyingDate.textContent  = formatDateFR(p.buyingDate) || '—';
     detailLifetime.textContent    = p.lifetime    || '—';
 
     if (p.expiryDate) {
@@ -558,19 +1073,28 @@
     sorted.forEach(function (c) {
       const tr = document.createElement('tr');
 
-      appendTd(tr, c.date       || '—');
+      appendTd(tr, formatDateFR(c.date) || '—');
       appendTd(tr, c.inspector  || '—');
 
       // Result badge
       const resultTd = document.createElement('td');
       const badge    = document.createElement('span');
-      badge.className   = 'check-result-badge check-' + (c.result === 'fail' ? 'fail' : 'pass');
-      badge.textContent = c.result === 'fail' ? '✗ Non conforme' : '✓ Conforme';
+      badge.className   = 'check-result-badge check-' + (c.result === 'fail' ? 'fail' : c.result === 'lost' ? 'lost' : 'pass');
+      badge.textContent = c.result === 'fail' ? '✗ Non conforme' : c.result === 'lost' ? '⚠ Perdu' : '✓ Conforme';
       resultTd.appendChild(badge);
       tr.appendChild(resultTd);
 
       const notesTd = appendTd(tr, c.notes || '—');
       notesTd.className = 'col-notes';
+
+      const actionsTd = document.createElement('td');
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'btn-secondary btn-row-action';
+      editBtn.textContent = 'Modifier';
+      editBtn.addEventListener('click', function () { openEditCheckModal(c); });
+      actionsTd.appendChild(editBtn);
+      tr.appendChild(actionsTd);
 
       fragment.appendChild(tr);
     });
@@ -578,12 +1102,37 @@
     checksBody.appendChild(fragment);
   }
 
-  // ─── New product modal ────────────────────────────────────────────────────────
+  // ─── New / edit product modal ─────────────────────────────────────────────────
   btnNewProduct.addEventListener('click', function () {
+    editingProductIdx = null;
     formNewProduct.reset();
     clearNewProductErrors();
+    populateReferenceSelects();
+    modalNewProductTitle.textContent = 'Nouveau produit';
+    btnSubmitNewProduct.textContent  = 'Ajouter le produit';
     // Default buying date to today
     newProductBuyingDate.value = formatDate(new Date(Date.now()));
+    modalNewProduct.showModal();
+  });
+
+  btnEditProduct.addEventListener('click', function () {
+    if (selectedIdx === null) return;
+    editingProductIdx = selectedIdx;
+    const raw = rawData[selectedIdx];
+    clearNewProductErrors();
+    populateReferenceSelects();
+    modalNewProductTitle.textContent = 'Modifier le produit';
+    btnSubmitNewProduct.textContent  = 'Enregistrer les modifications';
+    newProductName.value         = raw.productName || '';
+    newProductManufacturer.value = raw.manufacturer || '';
+    newProductType.value         = raw.productType || '';
+    newProductSerialNumber.value = raw.serialNumber || '';
+    newProductClubNumber.value   = raw.clubNumber || '';
+    newProductColor.value        = raw.color || '';
+    newProductLost.checked       = Boolean(raw.lost);
+    newProductDescription.value  = raw.description || '';
+    newProductBuyingDate.value   = raw.buyingDate || '';
+    newProductLifetime.value     = Number.isInteger(raw.lifetime) ? raw.lifetime : '';
     modalNewProduct.showModal();
   });
 
@@ -598,6 +1147,7 @@
 
   function closeNewProductModal() {
     clearNewProductErrors();
+    editingProductIdx = null;
     modalNewProduct.close();
   }
 
@@ -605,21 +1155,34 @@
     e.preventDefault();
     if (!validateNewProductForm()) return;
 
-    const newRaw = {
+    const values = {
       productName:  newProductName.value.trim(),
       manufacturer: newProductManufacturer.value.trim(),
       productType:  newProductType.value.trim(),
+      serialNumber: newProductSerialNumber.value.trim(),
+      clubNumber:   newProductClubNumber.value.trim(),
+      color:        newProductColor.value.trim(),
+      lost:         newProductLost.checked,
       description:  newProductDescription.value.trim(),
       buyingDate:   newProductBuyingDate.value,
       lifetime:     parseInt(newProductLifetime.value, 10),
-      epiChecks:    [],
     };
 
-    rawData.push(newRaw);
-    allProducts.push(enrichProduct(newRaw, rawData.length - 1));
+    if (editingProductIdx !== null) {
+      const idx = editingProductIdx;
+      Object.assign(rawData[idx], values);
+      allProducts[idx] = enrichProduct(rawData[idx], idx);
+      closeNewProductModal();
+      renderTable();
+      if (selectedIdx === idx) renderDetailView(idx);
+    } else {
+      const newRaw = Object.assign({ epiChecks: [] }, values);
+      rawData.push(newRaw);
+      allProducts.push(enrichProduct(newRaw, rawData.length - 1));
+      closeNewProductModal();
+      renderTable();
+    }
 
-    closeNewProductModal();
-    renderTable();
     saveData();
   });
 
@@ -683,9 +1246,12 @@
     });
   }
 
-  // ─── Add EPI check modal ──────────────────────────────────────────────────────
+  // ─── Add / edit EPI check modal ───────────────────────────────────────────────
   btnAddCheck.addEventListener('click', function () {
-    // Set default date to today
+    editingCheck = null;
+    modalCheckTitle.textContent = 'Nouveau contrôle de sécurité EPI';
+    btnSubmitCheck.textContent  = 'Enregistrer';
+    // Default date to today
     const today = formatDate(new Date(Date.now()));
     checkDate.value      = today;
     checkInspector.value = '';
@@ -694,6 +1260,18 @@
     clearFormErrors();
     modal.showModal();
   });
+
+  function openEditCheckModal(check) {
+    editingCheck = check;
+    modalCheckTitle.textContent = 'Modifier le contrôle EPI';
+    btnSubmitCheck.textContent  = 'Enregistrer les modifications';
+    checkDate.value      = check.date || '';
+    checkInspector.value = check.inspector || '';
+    checkResult.value    = check.result || 'pass';
+    checkNotes.value     = check.notes || '';
+    clearFormErrors();
+    modal.showModal();
+  }
 
   btnCloseModal.addEventListener('click',  closeModal);
   btnCancelCheck.addEventListener('click', closeModal);
@@ -708,6 +1286,7 @@
 
   function closeModal() {
     clearFormErrors();
+    editingCheck = null;
     modal.close();
   }
 
@@ -716,22 +1295,32 @@
     e.preventDefault();
     if (!validateCheckForm()) return;
 
-    const newCheck = {
+    const values = {
       date:      checkDate.value,
       inspector: checkInspector.value.trim(),
       result:    checkResult.value,
       notes:     checkNotes.value.trim(),
     };
 
-    // Update rawData (what gets written to file)
-    if (!Array.isArray(rawData[selectedIdx].epiChecks)) {
-      rawData[selectedIdx].epiChecks = [];
+    if (editingCheck !== null) {
+      Object.assign(editingCheck, values);
+    } else {
+      if (!Array.isArray(rawData[selectedIdx].epiChecks)) {
+        rawData[selectedIdx].epiChecks = [];
+      }
+      rawData[selectedIdx].epiChecks.push(values);
     }
-    rawData[selectedIdx].epiChecks.push(newCheck);
+
+    if (values.result === 'lost') {
+      rawData[selectedIdx].lost = true;
+      allProducts[selectedIdx].lost = true;
+    }
 
     // Update enriched allProducts
     allProducts[selectedIdx].epiChecks = rawData[selectedIdx].epiChecks;
-    allProducts[selectedIdx].epiStatus = computeEpiStatus(allProducts[selectedIdx].epiChecks);
+    allProducts[selectedIdx].epiStatus = allProducts[selectedIdx].lost
+      ? 'lost'
+      : computeEpiStatus(allProducts[selectedIdx].epiChecks);
 
     closeModal();
     renderDetailView(selectedIdx);

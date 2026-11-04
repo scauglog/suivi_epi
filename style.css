@@ -73,7 +73,6 @@ body {
    App shell
    ============================================================ */
 .app {
-  max-width: 1200px;
   margin: 0 auto;
   padding: 2rem 1.5rem 4rem;
 }
@@ -106,34 +105,7 @@ body {
   display: flex;
   align-items: center;
   padding-top: .25rem;
-}
-
-/* ── Save status chip ── */
-.save-status {
-  display: inline-flex;
-  align-items: center;
-  gap: .4rem;
-  padding: .3rem .75rem;
-  border-radius: 999px;
-  font-size: .8rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.save-status.saved {
-  background: var(--color-ok);
-  color: var(--color-ok-t);
-}
-
-.save-status.unsaved {
-  background: var(--color-warn-bg);
-  color: var(--color-warn-t);
-  border: 1px solid var(--color-warn-b);
-}
-
-.save-status.saving {
-  background: var(--color-info-bg);
-  color: var(--color-info-t);
+  gap: .5rem;
 }
 
 /* ============================================================
@@ -192,6 +164,13 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 240px;
+}
+
+.lost-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
 }
 
 /* Search */
@@ -321,6 +300,10 @@ th.sort-desc .sort-icon::after { content: '▼'; opacity: 1; }
 .product-table tbody tr:last-child { border-bottom: none; }
 .product-table tbody tr:nth-child(even) { background: var(--color-row-even); }
 .product-table tbody tr:hover { background: var(--color-row-hover); }
+.product-table tbody tr.row-epi-required { background: #fff1f2; }
+.product-table tbody tr.row-epi-required:hover { background: #ffe4e6; }
+.product-table tbody tr.row-epi-lost { background: #fee2e2; }
+.product-table tbody tr.row-epi-lost:hover { background: #fecaca; }
 
 .product-table td {
   padding: .7rem 1rem;
@@ -330,6 +313,20 @@ th.sort-desc .sort-icon::after { content: '▼'; opacity: 1; }
 
 /* Clickable product rows */
 .row-clickable {
+  cursor: pointer;
+}
+
+.checks-page-title {
+  font-size: 1.35rem;
+  margin-bottom: .25rem;
+}
+
+.checks-page-subtitle {
+  color: var(--color-text-muted);
+  margin-bottom: 1rem;
+}
+
+.checks-by-date-table tbody tr {
   cursor: pointer;
 }
 
@@ -347,6 +344,11 @@ th.sort-desc .sort-icon::after { content: '▼'; opacity: 1; }
   white-space: normal;
   color: var(--color-text-muted);
   font-size: .82rem;
+}
+
+.btn-row-action {
+  padding: .3rem .7rem;
+  font-size: .78rem;
 }
 
 /* ── Expiry badge ── */
@@ -378,6 +380,7 @@ th.sort-desc .sort-icon::after { content: '▼'; opacity: 1; }
 
 .epi-status-done    { background: var(--color-ok);   color: var(--color-ok-t); }
 .epi-status-missing { background: var(--color-fail);  color: var(--color-fail-t); }
+.epi-status-lost    { background: var(--color-fail);  color: var(--color-fail-t); }
 .epi-status-none    { background: #f1f5f9; color: var(--color-text-muted); }
 
 /* ── Check result badge ── */
@@ -393,6 +396,7 @@ th.sort-desc .sort-icon::after { content: '▼'; opacity: 1; }
 
 .check-pass { background: var(--color-pass); color: var(--color-pass-t); }
 .check-fail { background: var(--color-fail); color: var(--color-fail-t); }
+.check-lost { background: var(--color-fail); color: var(--color-fail-t); }
 
 /* ============================================================
    Placeholder & empty state
@@ -493,6 +497,19 @@ code.language-json {
   margin-bottom: .5rem;
 }
 
+.product-card-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: .6rem;
+  flex-shrink: 0;
+}
+
+button svg {
+  width: 16px;
+  height: 16px;
+}
+
 .detail-product-name {
   font-size: 1.35rem;
   font-weight: 700;
@@ -513,6 +530,12 @@ code.language-json {
   text-transform: uppercase;
   letter-spacing: .04em;
   margin-top: .1rem;
+}
+
+.detail-product-identifiers {
+  color: var(--color-text-muted);
+  font-size: .82rem;
+  margin-top: .3rem;
 }
 
 .detail-product-desc {
@@ -631,6 +654,52 @@ code.language-json {
   border-color: var(--color-primary);
 }
 
+.btn-secondary:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+@media print {
+  @page landscape { size: landscape; }
+  body.print-landscape { page: landscape; }
+  body { background: #fff; }
+  .app-header-right, .controls, .info-banner, #errorBox, #placeholder, #emptyState, .detail-topbar { display: none !important; }
+  .app { padding: 0; }
+  .table-wrapper { border: 0; box-shadow: none; overflow: visible; }
+  .product-table { font-size: 10pt; }
+  .product-table th, .product-table td { padding: .35rem .5rem; }
+  .stats { margin-bottom: .5rem; color: #000; }
+}
+
+.btn-danger:not(:disabled) {
+  color: var(--color-fail-t);
+  border-color: var(--color-fail-t);
+}
+
+.btn-danger:not(:disabled):hover {
+  background: var(--color-fail);
+}
+
+/* ============================================================
+   Admin view (product types)
+   ============================================================ */
+.admin-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 1rem;
+}
+
+.admin-add-form {
+  display: flex;
+  gap: .75rem;
+  margin-bottom: 1.25rem;
+  max-width: 480px;
+}
+
+.admin-add-form .form-input {
+  flex: 1;
+}
+
 .btn-icon {
   display: inline-flex;
   align-items: center;
@@ -693,6 +762,20 @@ code.language-json {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
+}
+
+.form-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  font-size: .875rem;
+  color: var(--color-text);
+}
+
+.form-checkbox input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--color-primary);
 }
 
 @media (max-width: 480px) {
@@ -768,7 +851,7 @@ code.language-json {
   .file-name  { max-width: 100%; }
 
   .product-card-main { flex-direction: column; }
-  .epi-year-badge { align-self: flex-start; }
+  .product-card-actions { flex-direction: row; align-self: stretch; justify-content: space-between; }
 
   .checks-header { flex-direction: column; align-items: flex-start; }
 
@@ -776,3 +859,6 @@ code.language-json {
   .modal-footer button { width: 100%; justify-content: center; }
 }
 
+.admin-section {
+  margin-bottom: 2rem;
+}

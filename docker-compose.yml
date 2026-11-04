@@ -1,0 +1,8 @@
+services:
+  suivi-epi:
+    build: .
+    ports:
+      - "3005:3000"
+    volumes:
+      - ${DATA_PATH:-./data}:/app/data
+    restart: unless-stopped
