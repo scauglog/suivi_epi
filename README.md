@@ -1,18 +1,19 @@
 # Suivi EPI — Matériel d'escalade
 
-Application web statique pour le suivi des contrôles annuels de sécurité (EPI) du matériel d'escalade. Aucune dépendance externe, aucun serveur requis — ouvrez simplement `index.html` dans un navigateur.
+Application web statique pour le suivi des contrôles annuels de sécurité (EPI) du matériel d'escalade. Aucune dépendance externe, aucun framework. Données persistées dans IndexedDB (navigateur) ou sur un serveur HTTP via l'adaptateur pluggable.
 
 ---
 
 ## Fonctionnalités
 
-- **Chargement d'un fichier JSON** depuis le système de fichiers local
+- **Importation de fichier JSON** pour charger votre inventaire
+- **Exportation de fichier JSON** (sauvegarde de secours recommandée)
 - **Tableau de l'inventaire** avec toutes les informations produit
 - **Colonne Statut EPI** indiquant si le contrôle annuel a été effectué
 - **Fiche détail** par produit : historique complet des contrôles EPI
 - **Ajout de contrôles EPI** via une modale (date, contrôleur, résultat, remarques)
 - **Ajout de nouveaux produits** directement depuis l'interface
-- **Sauvegarde automatique** dans le fichier JSON source
+- **Persistence automatique** dans IndexedDB (aucune action de sauvegarde requise)
 - **Tri** sur toutes les colonnes, **recherche** en temps réel
 - Entièrement en **français**
 
@@ -21,21 +22,32 @@ Application web statique pour le suivi des contrôles annuels de sécurité (EPI
 ## Démarrage rapide
 
 1. Cloner ou télécharger ce dépôt
-2. Ouvrir `index.html` dans un navigateur moderne
-3. Cliquer sur **Charger un fichier JSON** et sélectionner votre fichier (ou utiliser `sample-products.json` pour tester)
+2. Servir le dossier `front/` via un serveur HTTP (ex. `python3 -m http.server -d front`)
+3. Ouvrir `http://localhost:8000/` dans un navigateur moderne
+4. Cliquer sur **Importer JSON** et sélectionner votre fichier (ou utiliser `sample-products.json` pour tester)
 
-Aucune installation, aucun build, aucun serveur nécessaire.
+> L'ouverture directe de `index.html` via `file://` ne fonctionne plus : l'application utilise des modules ES qui nécessitent un contexte HTTP.
 
 ---
 
-## Compatibilité navigateurs et sauvegarde
+## Modèle de stockage
 
-| Navigateur | Sauvegarde |
-|---|---|
-| Chrome, Edge | ✅ Sauvegarde directe dans le fichier source (File System Access API) |
-| Firefox, Safari | ⬇️ Téléchargement du fichier mis à jour après chaque modification |
+Les données sont persistées automatiquement dans **IndexedDB** (base de données intégrée au navigateur). Chaque ajout de produit ou de contrôle est enregistré immédiatement — il n'y a pas de bouton "Enregistrer".
 
-> **Brave** désactive la File System Access API pour des raisons de confidentialité, même si son moteur est basé sur Chromium. Un bandeau d'information s'affiche automatiquement dans ce cas.
+Pour vous prémunir contre toute perte de données (mode privé, quota IndexedDB, vidage des données de navigation), exportez régulièrement votre inventaire via le bouton **Exporter JSON**.
+
+### Sélection de l'adaptateur
+
+Le fichier `front/js/config.js` choisit l'adaptateur de stockage :
+
+```js
+export const config = {
+  storage: 'indexeddb', // 'indexeddb' | 'http'
+  // apiBaseUrl: 'https://api.example.com', // requis si storage === 'http'
+};
+```
+
+Une valeur inconnue affiche une erreur blocante.
 
 ---
 
@@ -46,12 +58,13 @@ Le fichier JSON doit contenir un tableau d'objets. Exemple :
 ```json
 [
   {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
     "productName": "Grigri+",
     "manufacturer": "Petzl",
     "productType": "Assureur",
     "description": "Assureur à blocage assisté avec poignée anti-panique.",
     "buyingDate": "2022-09-14",
-    "lifetime": 10,
+    "lifetimeYears": 10,
     "epiChecks": [
       {
         "date": "2024-10-05",
@@ -68,12 +81,14 @@ Le fichier JSON doit contenir un tableau d'objets. Exemple :
 
 | Champ | Type | Obligatoire | Description |
 |---|---|---|---|
+| `id` | `string` | — | Identifiant unique (généré automatiquement à l'import si absent) |
 | `productName` | `string` | ✅ | Nom du produit |
 | `manufacturer` | `string` | ✅ | Fabricant |
 | `productType` | `string` | ✅ | Type de produit (Baudrier, Corde…) |
 | `description` | `string` | — | Description libre |
 | `buyingDate` | `string` | ✅ | Date d'achat au format `YYYY-MM-DD` |
-| `lifetime` | `integer` | ✅ | Durée de vie en **années** — `0` = illimité |
+| `lifetimeYears` | `integer` | ✅ | Durée de vie en **années** — `0` = illimité |
+| `lifetime` | `string\|integer` | — | Ancien format ("10 years", "illimité", etc.) — normalisé à l'import |
 | `epiChecks` | `array` | — | Liste des contrôles EPI (peut être vide `[]`) |
 
 ### Champs d'un contrôle EPI
@@ -90,12 +105,19 @@ Le fichier JSON doit contenir un tableau d'objets. Exemple :
 ## Structure du projet
 
 ```
-epi_follow/
+front/
 ├── index.html           # Application (vue liste + vue détail + modales)
 ├── style.css            # Styles
-├── app.js               # Logique applicative (Vanilla JS, sans dépendance)
 ├── sample-products.json # Données d'exemple
-└── README.md
+├── config.js            # Configuration de déploiement (choix de l'adaptateur)
+├── js/
+│   ├── main.js          # Composition root : adaptateurs, cas d'usage, UI
+│   ├── domain/          # Règles métiers pures (pas de DOM, pas d'I/O)
+│   ├── application/     # Cas d'usage et ports (JSDoc)
+│   └── adapters/        # Adaptateurs pilotes (UI) et pilotés (stockage)
+└── test/                # Tests unitaires (node --test)
+
+backend/                 # Rust, Cargo workspace (hexagonal, axum + sqlx)
 ```
 
 ---

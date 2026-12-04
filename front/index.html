@@ -28,22 +28,21 @@
     <div id="view-list">
       <section class="controls">
         <div class="file-picker">
-          <button id="btnLoadFSAPI" class="btn-load" hidden>
+          <input type="file" id="importFileInput" accept=".json" aria-label="Importer un fichier JSON" hidden />
+          <button id="btnImportJSON" class="btn-load">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
               <path d="M3 4a1 1 0 011-1h4.586A1 1 0 019.293 3.293L10.707 4.707A1 1 0 0111.414 5H16a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V4z"/>
               <path fill-rule="evenodd" d="M10 8a1 1 0 011 1v2.586l.793-.793a1 1 0 111.414 1.414l-2.5 2.5a1 1 0 01-1.414 0l-2.5-2.5a1 1 0 111.414-1.414l.793.793V9a1 1 0 011-1z" clip-rule="evenodd"/>
             </svg>
-            Charger un fichier JSON
+            Importer JSON
           </button>
-          <label for="fileInput" id="labelFileInput" class="btn-load">
+          <button id="btnExportJSON" class="btn-load">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
-              <path d="M3 4a1 1 0 011-1h4.586A1 1 0 019.293 3.293L10.707 4.707A1 1 0 0111.414 5H16a1 1 0 011 1v9a1 1 0 01-1 1H4a1 1 0 01-1-1V4z"/>
-              <path fill-rule="evenodd" d="M10 8a1 1 0 011 1v2.586l.793-.793a1 1 0 111.414 1.414l-2.5 2.5a1 1 0 01-1.414 0l-2.5-2.5a1 1 0 111.414-1.414l.793.793V9a1 1 0 011-1z" clip-rule="evenodd"/>
+              <path d="M3 4a1 1 0 001 1v9a1 1 0 001 1h12a1 1 0 001-1V4a1 1 0 00-1-1H4a1 1 0 00-1 1s0 1 1 1h4v1a1 1 0 001 1h2a1 1 0 001-1v-1h4a1 1 0 001-1V4a1 1 0 00-1-1H3a1 1 0 00-1 1s0-1 1-1z"/>
+              <path fill-rule="evenodd" d="M5.5 8a.5.5 0 01.5.5V11h4V8.5a.5.5 0 011 0V11h2a.5.5 0 010 1h-5a.5.5 0 01-.5-.5V8.5a.5.5 0 01.5-.5z" clip-rule="evenodd"/>
             </svg>
-            Charger un fichier JSON
-          </label>
-          <input type="file" id="fileInput" accept=".json" aria-label="Charger un fichier JSON" />
-          <span id="fileName" class="file-name">Aucun fichier chargé</span>
+            Exporter JSON
+          </button>
         </div>
 
         <div class="search-box">
@@ -65,12 +64,6 @@
           Nouveau produit
         </button>
       </section>
-
-      <!-- Fallback banner for browsers without FSAPI -->
-      <div id="fallbackBanner" class="info-banner" hidden>
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clip-rule="evenodd"/></svg>
-        La sauvegarde directe n'est pas disponible (désactivée par votre navigateur ou ses paramètres de confidentialité). Le fichier JSON mis à jour sera téléchargé après chaque modification — remplacez votre fichier d'origine par le fichier téléchargé pour conserver vos données.
-      </div>
 
       <section class="stats" id="stats" hidden>
         <span id="statsText"></span>
@@ -120,7 +113,7 @@
           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
             <path stroke-linecap="round" stroke-linejoin="round" d="M9 17v-2a4 4 0 014-4h2m4 4v5a2 2 0 01-2 2H7a2 2 0 01-2-2V5a2 2 0 012-2h5l2 2h5a2 2 0 012 2v3"/>
           </svg>
-          <p>Chargez un fichier JSON pour afficher votre inventaire.</p>
+          <p>Cliquez sur <strong>Importer JSON</strong> pour charger votre inventaire.</p>
           <p class="hint">Format attendu : un tableau d'objets avec les champs<br>
             <code>productName</code>, <code>manufacturer</code>, <code>productType</code>, <code>description</code>,<br>
             <code>buyingDate</code> (AAAA-MM-JJ), <code>lifetime</code><br>

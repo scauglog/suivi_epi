@@ -1,33 +1,49 @@
 /**
  * EPI Gear Tracker — main.js
- * Composition root: wires use cases, repositories, and the UI together.
+ * Composition root: reads config, builds adapters, injects into use cases & UI.
  */
 
+import { config } from './config.js';
 import { state } from './adapters/driving/ui/state.js';
 import { makeAddProduct } from './application/use-cases/add-product.js';
 import { makeAddEpiCheck } from './application/use-cases/add-epi-check.js';
 import { makeListProducts } from './application/use-cases/list-products.js';
 import { makeGetProduct } from './application/use-cases/get-product.js';
+import { makeImportProducts } from './application/use-cases/import-products.js';
+import { makeExportProducts, exportFilename } from './application/use-cases/export-products.js';
 import { makeInMemoryProductRepository } from './adapters/driven/storage/in-memory-product-repository.js';
+import { makeIndexedDbProductRepository } from './adapters/driven/storage/indexeddb-product-repository.js';
 import { makeSystemClock } from './adapters/driven/system-clock.js';
 import { makeCryptoIdGenerator } from './adapters/driven/crypto-id-generator.js';
 import { formatLifetime } from './domain/lifetime.js';
-import { expiryStatus } from './domain/expiry.js';
 import { yearOf, formatDate } from './domain/dates.js';
 import { computeEpiStatus } from './domain/epi-status.js';
 
-// ─── Composition root ──────────────────────────────────────────────────────────
-const repo       = makeInMemoryProductRepository();
-const clock      = makeSystemClock();
+// ─── Adapter selection from config ─────────────────────────────────────────────
+let repo;
+if (config.storage === 'indexeddb') {
+  repo = makeIndexedDbProductRepository();
+} else if (config.storage === 'http') {
+  const err = new Error('Storage "http" requires the HTTP adapter (PR 7).');
+  err.name = 'ConfigError';
+  throw err;
+} else if (config.storage === 'memory') {
+  repo = makeInMemoryProductRepository();
+} else {
+  const err = new Error('Valeur de stockage inconnue : ' + config.storage);
+  err.name = 'ConfigError';
+  throw err;
+}
+
+const clock = makeSystemClock();
 const idGenerator = makeCryptoIdGenerator();
 
 const addProductUseCase   = makeAddProduct({ repo, clock, idGenerator });
 const addEpiCheckUseCase  = makeAddEpiCheck({ repo, clock });
 const listProductsUseCase = makeListProducts({ repo });
 const getProductUseCase   = makeGetProduct({ repo });
-
-// ─── Feature detect ──────────────────────────────────────────────────────────
-const FSAPI = typeof window.showOpenFilePicker === 'function';
+const importProductsUseCase = makeImportProducts({ repo, clock, idGenerator });
+const exportProductsUseCase = makeExportProducts({ repo });
 
 // ─── DOM refs ────────────────────────────────────────────────────────────────
 // Header
@@ -35,10 +51,9 @@ const saveStatusEl     = document.getElementById('saveStatus');
 
 // List view
 const viewList         = document.getElementById('view-list');
-const btnLoadFSAPI     = document.getElementById('btnLoadFSAPI');
-const labelFileInput   = document.getElementById('labelFileInput');
-const fileInput        = document.getElementById('fileInput');
-const fileNameEl       = document.getElementById('fileName');
+const importFileInput  = document.getElementById('importFileInput');
+const btnImportJSON    = document.getElementById('btnImportJSON');
+const btnExportJSON    = document.getElementById('btnExportJSON');
 const searchInput      = document.getElementById('searchInput');
 const table            = document.getElementById('productTable');
 const tbody            = document.getElementById('tableBody');
@@ -47,7 +62,6 @@ const emptyState       = document.getElementById('emptyState');
 const errorBox         = document.getElementById('errorBox');
 const statsEl          = document.getElementById('stats');
 const statsText        = document.getElementById('statsText');
-const fallbackBanner   = document.getElementById('fallbackBanner');
 const headers          = table.querySelectorAll('th[data-col]');
 
 // New product modal
@@ -96,104 +110,66 @@ const checkNotes       = document.getElementById('checkNotes');
 const checkDateError   = document.getElementById('checkDateError');
 const checkInspectorError = document.getElementById('checkInspectorError');
 
-// ─── Initialise UI based on FSAPI support ────────────────────────────────────
-if (FSAPI) {
-  btnLoadFSAPI.hidden  = false;
-  labelFileInput.hidden = true;
-  fileInput.hidden     = true;
-} else {
-  btnLoadFSAPI.hidden  = true;
-  labelFileInput.hidden = false;
-  fallbackBanner.hidden = false;
+// ─── Startup: load data from repository ──────────────────────────────────────
+async function init() {
+  try {
+    await renderTable();
+    searchInput.disabled = false;
+    btnNewProduct.disabled = false;
+  } catch (err) {
+    showError('Impossible de charger les données : ' + err.message);
+  }
 }
 
-// ─── File loading — FSAPI path ────────────────────────────────────────────────
-btnLoadFSAPI.addEventListener('click', async function () {
-  try {
-    const [handle] = await window.showOpenFilePicker({
-      types: [{ description: 'JSON files', accept: { 'application/json': ['.json'] } }],
-      multiple: false,
-    });
-    state.fileHandle = handle;
-    state.currentFileName = handle.name;
-    fileNameEl.textContent = handle.name;
-    hideError();
+init();
 
-    const file = await handle.getFile();
-    const text = await file.text();
-    await loadJSON(text);
-  } catch (err) {
-    if (err && err.name !== 'AbortError') {
-      showError('Impossible d\'ouvrir le fichier : ' + err.message);
-    }
-  }
+// ─── Import / Export ─────────────────────────────────────────────────────────
+btnImportJSON.addEventListener('click', function () {
+  importFileInput.value = '';
+  importFileInput.click();
 });
 
-// ─── File loading — fallback path ────────────────────────────────────────────
-fileInput.addEventListener('change', function (e) {
+importFileInput.addEventListener('change', async function (e) {
   const file = e.target.files[0];
   if (!file) return;
-  fileNameEl.textContent = file.name;
-  state.currentFileName = file.name;
-  hideError();
-
-  const reader = new FileReader();
-  reader.onload = async function (evt) { await loadJSON(evt.target.result); };
-  reader.onerror = function () { showError('Impossible de lire le fichier. Veuillez réessayer.'); };
-  reader.readAsText(file);
-  fileInput.value = '';
-});
-
-// ─── Parse & load JSON ────────────────────────────────────────────────────────
-async function loadJSON(text) {
+  const text = await file.text();
   try {
-    const parsed = JSON.parse(text);
-    if (!Array.isArray(parsed)) {
-      throw new TypeError('JSON root must be an array of product objects.');
-    }
-    // Ensure every product has an id (backward compatible)
-    const normalized = parsed.map(function (p) {
-      if (!p.id) p.id = idGenerator.newId();
-      return p;
-    });
-    await repo.replaceAll(normalized);
-    state.searchTerm = '';
-    searchInput.value = '';
-    state.sortCol = null;
-    state.sortDir = 'asc';
-    btnNewProduct.disabled = false;
-    resetSortHeaders();
-    showListView();
+    const raw = JSON.parse(text);
+    const { products, stats } = await importProductsUseCase(raw);
+    const msg = stats.idsGenerated > 0 || stats.lifetimesNormalized > 0
+      ? stats.idsGenerated + ' id(s) généré(s), ' + stats.lifetimesNormalized + ' durée(s) de vie normalisée(s). '
+      : '';
+    const confirmMsg = 'Importer ' + products.length + ' produit' + (products.length !== 1 ? 's' : '') + ' ?\n' + msg + 'Les données existantes seront remplacées.';
+    if (!confirm(confirmMsg)) return;
+    await repo.replaceAll(products);
     await renderTable();
     setSaveStatus('saved');
+    showError('Importé : ' + products.length + ' produit' + (products.length !== 1 ? 's' : '') + ' chargé.');
   } catch (err) {
-    showError('Impossible d\'analyser le fichier : ' + err.message);
-    state.allProducts = [];
-    state.rawData = [];
-    hideTable();
+    showError('Impossible d\'importer : ' + err.message);
   }
-}
+  importFileInput.value = '';
+});
 
-// ─── Saving ───────────────────────────────────────────────────────────────────
-async function saveData() {
-  const products = await repo.list();
-  const json = JSON.stringify(products, null, 2);
-
-  if (FSAPI && state.fileHandle) {
-    setSaveStatus('saving');
-    try {
-      const writable = await state.fileHandle.createWritable();
-      await writable.write(json);
-      await writable.close();
-      setSaveStatus('saved');
-    } catch (err) {
-      setSaveStatus('unsaved');
-      showError('Échec de la sauvegarde : ' + err.message);
-    }
-  } else {
-    triggerDownload(json, state.currentFileName || 'epi-gear.json');
+btnExportJSON.addEventListener('click', async function () {
+  try {
+    const products = await exportProductsUseCase();
+    const json = JSON.stringify(products, null, 2);
+    triggerDownload(json, exportFilename());
     setSaveStatus('saved');
+  } catch (err) {
+    showError('Impossible d\'exporter : ' + err.message);
   }
+});
+
+// ─── Saving (IndexedDB persists automatically; status only) ──────────────────
+function setSaveStatus(stateName) {
+  if (!saveStatusEl) return;
+  saveStatusEl.hidden = false;
+  saveStatusEl.className = 'save-status ' + stateName;
+  if (stateName === 'saved')   { saveStatusEl.textContent = '✓ Enregistré'; }
+  if (stateName === 'saving')  { saveStatusEl.textContent = '⏳ Enregistrement…'; }
+  if (stateName === 'unsaved') { saveStatusEl.textContent = '⚠ Modifications non enregistrées'; }
 }
 
 function triggerDownload(content, filename) {
@@ -206,14 +182,6 @@ function triggerDownload(content, filename) {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
-}
-
-function setSaveStatus(stateName) {
-  saveStatusEl.hidden = false;
-  saveStatusEl.className = 'save-status ' + stateName;
-  if (stateName === 'saved')   { saveStatusEl.textContent = '✓ Enregistré'; }
-  if (stateName === 'saving')  { saveStatusEl.textContent = '⏳ Enregistrement…'; }
-  if (stateName === 'unsaved') { saveStatusEl.textContent = '⚠ Modifications non enregistrées'; }
 }
 
 // ─── Search ───────────────────────────────────────────────────────────────────
@@ -249,7 +217,7 @@ async function showDetailView(id) {
   viewList.hidden   = true;
   viewDetail.hidden = false;
   const p = await getProductUseCase(id);
-  if (p) renderDetailView(p);
+  if (p) renderDetailView(enrichForDisplay(p));
 }
 
 btnBack.addEventListener('click', showListView);
@@ -309,7 +277,7 @@ async function renderTable() {
   statsEl.hidden = false;
   const total = enriched.length;
   const shown = sorted.length;
-  statsText.textContent = searchTerm
+  statsText.textContent = state.searchTerm
     ? shown + ' sur ' + total + ' produit' + (total !== 1 ? 's' : '') + ' affiché' + (shown !== 1 ? 's' : '')
     : total + ' produit' + (total !== 1 ? 's' : '');
 
@@ -522,7 +490,7 @@ formNewProduct.addEventListener('submit', async function (e) {
 
   closeNewProductModal();
   await renderTable();
-  await saveData();
+  setSaveStatus('saved');
 });
 
 function validateNewProductForm() {
@@ -631,7 +599,7 @@ formAddCheck.addEventListener('submit', async function (e) {
   closeModal();
   const p = await getProductUseCase(state.selectedId);
   if (p) renderDetailView(enrichForDisplay(p));
-  await saveData();
+  setSaveStatus('saved');
 });
 
 function validateCheckForm() {
