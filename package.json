@@ -1,0 +1,8 @@
+{
+  "name": "suivi-epi",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "test": "node --test front/test"
+  }
+}
