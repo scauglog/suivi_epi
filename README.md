@@ -117,7 +117,7 @@ front/
 │   └── adapters/        # Adaptateurs pilotes (UI) et pilotés (stockage)
 └── test/                # Tests unitaires (node --test)
 
-backend/                 # Rust, Cargo workspace (hexagonal, axum + sqlx)
+backend/                 # Rust, Cargo workspace hexagonal (voir backend/README.md)
 ```
 
 ---

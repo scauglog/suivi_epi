@@ -1,0 +1,21 @@
+[package]
+name = "adapter-http"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+application.workspace = true
+axum.workspace = true
+domain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+adapter-memory.workspace = true
+http-body-util.workspace = true
+tokio.workspace = true
+tower.workspace = true
