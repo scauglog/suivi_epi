@@ -9,6 +9,7 @@
 
 /** @type {AppConfig} */
 export const config = {
-  storage: 'indexeddb',
+  storage: 'indexeddb', // 'indexeddb' | 'http'
+  // requis si storage === 'http' ('' = même origine que le serveur) :
   // apiBaseUrl: 'https://api.example.com',
 };

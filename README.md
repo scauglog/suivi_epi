@@ -49,6 +49,20 @@ export const config = {
 
 Une valeur inconnue affiche une erreur blocante.
 
+## Mode serveur (HTTP + PostgreSQL)
+
+Par défaut le front fonctionne en local avec IndexedDB. Pour utiliser le backend Rust :
+
+1. Démarrer PostgreSQL : `cd backend && docker compose up -d`
+2. Lancer le serveur : `STORAGE=postgres DATABASE_URL=postgres://suivi:suivi@localhost:5432/suivi_epi CORS_ALLOWED_ORIGINS=http://localhost:8000 cargo run -p server`
+   - `STATIC_DIR=../front cargo run -p server` sert aussi le front depuis le même serveur (même origine).
+3. Dans `front/js/config.js` : `storage: 'http'` et `apiBaseUrl: ''` (même origine) ou `apiBaseUrl: 'http://localhost:8080'` si le front est servi ailleurs.
+4. Ouvrir l'application : les données sont lues et écrites via l'API (`/api/products`), partagées entre navigateurs.
+
+En mode HTTP, `CORS_ALLOWED_ORIGINS` (liste séparée par des virgules) doit contenir l'origine du front. En cas d'erreur réseau, la barre de statut affiche « Modifications non enregistrées ».
+
+Voir `backend/README.md` pour le détail de l'API et des variables d'environnement.
+
 ---
 
 ## Format du fichier JSON

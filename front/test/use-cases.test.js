@@ -96,3 +96,19 @@ test('addEpiCheck: not found', async () => {
   });
   assert.equal(result.error, 'NOT_FOUND');
 });
+
+test('addProduct: retries with a new id on Conflict', async () => {
+  const repo = makeInMemoryProductRepository();
+  await repo.add({ id: 'id-1', productName: 'Pris', manufacturer: 'M', productType: 'T', buyingDate: '2025-01-01', lifetimeYears: 1, epiChecks: [] });
+  const addProduct = makeAddProduct({ repo, clock: fakeClock(), idGenerator: fakeIdGenerator() });
+  const result = await addProduct({
+    productName: 'Gilet',
+    manufacturer: 'Marx',
+    productType: 'Vêtement',
+    buyingDate: '2025-01-01',
+    lifetimeYears: 5,
+  });
+  assert.equal(result.error, undefined);
+  assert.equal(result.product.id, 'id-2');
+  assert.equal((await repo.list()).length, 2);
+});

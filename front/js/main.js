@@ -13,6 +13,7 @@ import { makeImportProducts } from './application/use-cases/import-products.js';
 import { makeExportProducts, exportFilename } from './application/use-cases/export-products.js';
 import { makeInMemoryProductRepository } from './adapters/driven/storage/in-memory-product-repository.js';
 import { makeIndexedDbProductRepository } from './adapters/driven/storage/indexeddb-product-repository.js';
+import { makeHttpProductRepository } from './adapters/driven/storage/http-product-repository.js';
 import { makeSystemClock } from './adapters/driven/system-clock.js';
 import { makeCryptoIdGenerator } from './adapters/driven/crypto-id-generator.js';
 import { formatLifetime } from './domain/lifetime.js';
@@ -24,9 +25,12 @@ let repo;
 if (config.storage === 'indexeddb') {
   repo = makeIndexedDbProductRepository();
 } else if (config.storage === 'http') {
-  const err = new Error('Storage "http" requires the HTTP adapter (PR 7).');
-  err.name = 'ConfigError';
-  throw err;
+  if (config.apiBaseUrl === undefined || config.apiBaseUrl === null) {
+    const err = new Error("storage 'http' requiert 'apiBaseUrl' dans config.js ('https://mon-serveur' ou '' pour la même origine).");
+    err.name = 'ConfigError';
+    throw err;
+  }
+  repo = makeHttpProductRepository({ baseUrl: config.apiBaseUrl });
 } else if (config.storage === 'memory') {
   repo = makeInMemoryProductRepository();
 } else {
@@ -146,6 +150,7 @@ importFileInput.addEventListener('change', async function (e) {
     setSaveStatus('saved');
     showError('Importé : ' + products.length + ' produit' + (products.length !== 1 ? 's' : '') + ' chargé.');
   } catch (err) {
+    setSaveStatus('unsaved');
     showError('Impossible d\'importer : ' + err.message);
   }
   importFileInput.value = '';
@@ -158,6 +163,7 @@ btnExportJSON.addEventListener('click', async function () {
     triggerDownload(json, exportFilename());
     setSaveStatus('saved');
   } catch (err) {
+    setSaveStatus('unsaved');
     showError('Impossible d\'exporter : ' + err.message);
   }
 });
@@ -268,7 +274,14 @@ function epiStatusLabel(status) {
 
 // ─── Render list table ────────────────────────────────────────────────────────
 async function renderTable() {
-  const products = await repo.list();
+  let products;
+  try {
+    products = await repo.list();
+  } catch (err) {
+    setSaveStatus('unsaved');
+    showError('Impossible de charger les données : ' + err.message);
+    return;
+  }
   const enriched = products.map(enrichForDisplay);
 
   const filtered = filterProducts(enriched);
@@ -482,7 +495,14 @@ formNewProduct.addEventListener('submit', async function (e) {
     lifetimeYears: parseInt(newProductLifetime.value, 10),
   };
 
-  const result = await addProductUseCase(input);
+  let result;
+  try {
+    result = await addProductUseCase(input);
+  } catch (err) {
+    setSaveStatus('unsaved');
+    showError('Impossible d\'enregistrer le produit : ' + err.message);
+    return;
+  }
   if (result.error) {
     showError(result.error);
     return;
@@ -590,7 +610,14 @@ formAddCheck.addEventListener('submit', async function (e) {
     notes:     checkNotes.value.trim(),
   };
 
-  const result = await addEpiCheckUseCase(state.selectedId, newCheck);
+  let result;
+  try {
+    result = await addEpiCheckUseCase(state.selectedId, newCheck);
+  } catch (err) {
+    setSaveStatus('unsaved');
+    showError('Impossible d\'enregistrer le contrôle : ' + err.message);
+    return;
+  }
   if (result.error) {
     showError(result.error);
     return;

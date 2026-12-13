@@ -14,7 +14,15 @@ export function makeAddProduct({ repo, clock, idGenerator }) {
     const id = idGenerator.newId();
     const result = createProduct(input, id, clock);
     if (result.error) return { error: result.error };
-    const product = await repo.add(result.product);
-    return { product };
+    try {
+      const product = await repo.add(result.product);
+      return { product };
+    } catch (err) {
+      // 409 : id généré en doublon — on retente une fois avec un nouvel id.
+      if (!err || err.name !== 'Conflict') throw err;
+      const retryId = idGenerator.newId();
+      const product = await repo.add({ ...result.product, id: retryId });
+      return { product };
+    }
   };
 }
