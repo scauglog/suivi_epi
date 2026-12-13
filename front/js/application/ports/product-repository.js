@@ -3,9 +3,8 @@
  *
  * Implementations:
  *   - adapters/driven/storage/in-memory-product-repository.js
- *   - adapters/driven/storage/json-file-product-repository.js (wraps json-file-storage)
  *   - adapters/driven/storage/indexeddb-product-repository.js
- *   - adapters/driven/storage/http-product-repository.js
+ *   - adapters/driven/storage/http-product-repository.js (planned, PR 7)
  */
 
 /** @typedef {Object} Product

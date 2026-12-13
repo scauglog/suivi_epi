@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 /**
  * Shared repository contract test suite.
- * Every ProductRepository adapter (memory, indexeddb, http, json-file) must pass these.
+ * Every ProductRepository adapter (memory, indexeddb, http) must pass these.
  *
  * @param {function(): Object} makeRepo  - factory that returns a fresh repository
  */
