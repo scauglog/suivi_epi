@@ -20,6 +20,22 @@ jobs:
     defaults:
       run:
         working-directory: backend
+    env:
+      DATABASE_URL: postgres://suivi:suivi@localhost:5432/suivi_epi
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: suivi
+          POSTGRES_PASSWORD: suivi
+          POSTGRES_DB: suivi_epi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U suivi -d suivi_epi"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
