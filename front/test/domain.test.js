@@ -4,6 +4,9 @@ import { parseLifetimeToDays, formatLifetime } from '../js/domain/lifetime.js';
 import { computeExpiry, expiryStatus } from '../js/domain/expiry.js';
 import { computeEpiStatus } from '../js/domain/epi-status.js';
 import { formatDate, yearOf, thisYear } from '../js/domain/dates.js';
+import { createProduct, addCheck, ValidationError } from '../js/domain/product.js';
+
+const clock = { now: () => new Date('2025-06-15T00:00:00Z') };
 
 test('parseLifetimeToDays: integer 0 -> null', () => {
   assert.equal(parseLifetimeToDays(0), null);
@@ -67,4 +70,54 @@ test('yearOf: extracts year', () => {
 test('formatDate: formats UTC date', () => {
   const d = new Date('2025-03-15T00:00:00Z');
   assert.equal(formatDate(d), '2025-03-15');
+});
+
+test('createProduct: valid input', () => {
+  const res = createProduct({
+    productName: 'Gilet',
+    manufacturer: 'Marx',
+    productType: 'Vêtement',
+    buyingDate: '2025-01-01',
+    lifetimeYears: 5,
+  }, 'id-1', clock);
+  assert.equal(res.error, null);
+  assert.equal(res.product.id, 'id-1');
+  assert.equal(res.product.lifetimeYears, 5);
+  assert.equal(res.product.lifetimeDays, 1825);
+  assert.equal(res.product.epiStatus, 'none');
+});
+
+test('createProduct: missing required field', () => {
+  const res = createProduct({
+    productName: '',
+    manufacturer: 'Marx',
+    productType: 'Vêtement',
+    buyingDate: '2025-01-01',
+    lifetimeYears: 5,
+  }, 'id-1', clock);
+  assert.equal(res.error, ValidationError.REQUIRED_FIELD);
+});
+
+test('createProduct: negative lifetime', () => {
+  const res = createProduct({
+    productName: 'Gilet',
+    manufacturer: 'Marx',
+    productType: 'Vêtement',
+    buyingDate: '2025-01-01',
+    lifetimeYears: -1,
+  }, 'id-1', clock);
+  assert.equal(res.error, ValidationError.NEGATIVE_LIFETIME);
+});
+
+test('addCheck: appends check', () => {
+  const product = { id: 'id-1', epiChecks: [] };
+  const res = addCheck(product, {
+    date: '2025-06-15',
+    inspector: 'Jean',
+    result: 'pass',
+    notes: '',
+  }, clock);
+  assert.equal(res.error, null);
+  assert.equal(res.product.epiChecks.length, 1);
+  assert.equal(res.product.epiStatus, 'done');
 });
